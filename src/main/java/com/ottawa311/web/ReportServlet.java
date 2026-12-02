@@ -12,7 +12,6 @@ import javax.servlet.annotation.WebServlet;
 import javax.servlet.http.*;
 import java.io.*;
 import java.sql.SQLException;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 /**
  * Presentation layer controller handling infrastructure reports.
@@ -26,79 +25,43 @@ public class ReportServlet extends HttpServlet {
   
 	private final ReportDAO reportDAO = new ReportDAO();
 	private static final long serialVersionUID = 1L;
-	private static final Set<String> STATUSES=new HashSet<>(Arrays.asList("SUBMITTED","IN_PROGRESS","RESOLVED"));
-    //private static final Set<String> DEPARTMENTS=new HashSet<>(Arrays.asList("Roads","Sidewalks"));
+	private static final List<String> STATUSES = Collections.unmodifiableList(
+            Arrays.asList("SUBMITTED", "IN_PROGRESS", "RESOLVED"));
     
     private boolean visible(Account a,Report r) {
         return "SUPERVISOR".equals(a.role)||("RESIDENT".equals(a.role)&&r.owner.equals(a.email))||("WORKER".equals(a.role)&&r.department.equals(a.department));
     }
-    private String opt(String value,String selected) {
-        return "<option value='"+Web.esc(value)+"'"+(value.equals(selected)?" selected":"")+">"+Web.esc(value)+"</option>";
-    }
     @Override
-    // Display the report form and the reports this user is allowed to see.
-    protected void doGet(HttpServletRequest req,HttpServletResponse resp)throws IOException {
-        if(!Web.require(req,resp,"RESIDENT","WORKER","SUPERVISOR"))return;
-        Account a=Web.user(req);
-        String root=req.getContextPath(),csrf=Web.hiddenToken(req);
-        StringBuilder out=new StringBuilder(Web.start(req,"Infrastructure reports"));
-        out.append("<p class='page-intro'>Submit and track local infrastructure concerns, or manage assigned work.</p>");
-        out.append("<p class='muted'>Signed in as ").append(Web.esc(a.email)).append(" — ").append(Web.esc(a.role));
-        if("WORKER".equals(a.role))out.append(" (").append(Web.esc(a.department)).append(")");
-        out.append("</p>");
-        
-        String message=req.getParameter("message");
-        if("created".equals(message))out.append("<p class='success'>Report submitted. Your tracking number appears below.</p>");
-        if("updated".equals(message))out.append("<p class='success'>Report updated.</p>");
-        if("reassigned".equals(message))out.append("<p class='success'>Report reassigned.</p>");
-        if("RESIDENT".equals(a.role)) {
-            out.append("<section><div class='section-heading'><h2>File a report</h2></div><p class='helper'>Required fields are marked by your browser. You may attach one JPEG or PNG image.</p><form class='field-grid' method='post' action='").append(root).append("/reports' enctype='multipart/form-data'>").append(csrf);
-            out.append("<input type='hidden' name='action' value='create'><label>Location / address<input name='location' maxlength='200' placeholder='Street address or nearby intersection' required></label>");
-            out.append("<label>Category<select name='category'><option>Road</option><option>Sidewalk</option></select></label>");
-            out.append("<label class='field-full'>Description<textarea name='description' rows='4' maxlength='1000' placeholder='Describe the issue and any useful landmarks' required></textarea></label>");
-            out.append("<label>Urgency<select name='urgency'><option>Routine</option><option>Urgent</option></select></label>");
-            out.append("<label class='field-full'>Optional photo (JPEG/PNG, max 3 MB)<input type='file' name='photo' accept='image/jpeg,image/png'></label>");
-            out.append("<div class='field-full'><button type='submit'>Submit report</button></div></form></section>");
-        }
-        out.append("<section><div class='section-heading'><h2>").append("RESIDENT".equals(a.role)?"My reports":"WORKER".equals(a.role)?"Department queue":"Supervisor queue (urgent first, then oldest)").append("</h2></div>");
-        out.append("<div class='table-wrap'><table><thead><tr><th>Tracking</th><th>Location / issue</th><th>Category / department</th><th>Urgency</th><th>Status</th><th>Submitted / closed</th><th>Notes</th><th>Actions</th></tr></thead><tbody>");
-        int count=0;
+    protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException, ServletException {
+        if (!Web.require(req, resp, "RESIDENT", "WORKER", "SUPERVISOR")) return;
+
+        Account account = Web.user(req);
+        List<Report> visibleReports = new ArrayList<>();
         try {
-        List<Report> reports = reportDAO.list();
-        for(Report r: reports)if(visible(a,r)) {
-            count++;
-            out.append("<tr><td><strong>").append(Web.esc(r.id)).append("</strong></td><td><span class='report-location'>").append(Web.esc(r.location)).append("</span><p class='report-description'>").append(Web.esc(r.description)).append("</p>");
-            if(!r.photoName.isEmpty())out.append("<a href='").append(root).append("/photo?id=").append(Web.esc(r.id)).append("' target='_blank' rel='noopener'>View photo</a>");
-            out.append("</td><td>").append(Web.esc(r.category)).append(" / ").append(Web.esc(r.department)).append("</td><td>").append("Urgent".equals(r.urgency)?"<span class='priority-urgent'>Urgent</span>":Web.esc(r.urgency)).append("</td><td><span class='status status-").append(Web.esc(r.status.toLowerCase(Locale.ROOT).replace('_','-'))).append("'>").append(Web.esc(r.status.replace('_',' '))).append("</span></td><td>").append(Web.esc(DateTimeFormatter.ISO_INSTANT.format(r.submitted)));
-            if(r.closed!=null)out.append("<p>Closed: ").append(Web.esc(r.closed.toString())).append("</p>");
-            out.append("</td><td>").append(Web.esc(r.note)).append("</td><td>");
-            if(!"RESIDENT".equals(a.role)) {
-                out.append("<form method='post' action='").append(root).append("/reports'>").append(csrf).append("<input type='hidden' name='action' value='update'><input type='hidden' name='id' value='").append(Web.esc(r.id)).append("'>");
-                out.append("<label>Status<select name='status'>");
-                for(String s:Arrays.asList("SUBMITTED","IN_PROGRESS","RESOLVED"))out.append(opt(s,r.status));
-                out.append("</select></label><label>Note<input name='note' maxlength='500' value='").append(Web.esc(r.note)).append("'></label><button>Save update</button></form>");
+            for (Report report : reportDAO.list()) {
+                if (visible(account, report)) visibleReports.add(report);
             }
-            if("SUPERVISOR".equals(a.role)) {
-            	out.append("<form method='post' action='").append(root).append("/reports'>").append(csrf)
-                .append("<input type='hidden' name='action' value='reassign'>")
-                .append("<input type='hidden' name='id' value='").append(Web.esc(r.id)).append("'>")
-                .append("<label>Assign to<select name='department'>");
-             for (String dept : ReportRouter.getValidDepartments()) {
-                 out.append(opt(dept, r.department));
-             }
-             out.append("</select></label><button class='secondary'>Reassign</button></form>");
+        } catch (SQLException exception) {
+            log("Unable to load reports", exception);
+            req.setAttribute("reportsUnavailable", true);
         }
-        }
-        if(count==0)out.append("<tr><td colspan='8' class='empty-state'>No reports to display yet.</td></tr>");
-        }catch (SQLException e) {
-            e.printStackTrace();
-            out.append("<tr><td colspan='8' class='error'>Error loading reports from database.</td></tr>");
-        }
-        out.append("</tbody></table></div></section>");
-        resp.setContentType("text/html;charset=UTF-8");
-        resp.getWriter().print(out.append(Web.end()).toString());
+
+        String message = req.getParameter("message");
+        String feedback = null;
+        if ("created".equals(message)) feedback = "Report submitted. Your tracking number appears below.";
+        if ("updated".equals(message)) feedback = "Report updated.";
+        if ("reassigned".equals(message)) feedback = "Report reassigned.";
+
+        req.setAttribute("pageTitle", "Infrastructure reports");
+        req.setAttribute("formToken", Web.token(req));
+        req.setAttribute("signedInAccount", account);
+        req.setAttribute("reports", visibleReports);
+        req.setAttribute("statuses", STATUSES);
+        req.setAttribute("departments", ReportRouter.getValidDepartments());
+        req.setAttribute("feedback", feedback);
+        req.getRequestDispatcher("/WEB-INF/views/reports.jsp").forward(req, resp);
     }
-    
+
     @Override
     // Handle creating, updating, and reassigning reports.
     protected void doPost(HttpServletRequest req,HttpServletResponse resp)throws IOException,ServletException {
