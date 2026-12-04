@@ -5,13 +5,17 @@
 CREATE DATABASE IF NOT EXISTS ottawa311_db;
 USE ottawa311_db;
 
--- 1. Users (PR0001)
+-- 1. Users (PR0001 + account verification & recovery)
 CREATE TABLE IF NOT EXISTS users (
     user_id INT AUTO_INCREMENT PRIMARY KEY,
     email VARCHAR(254) NOT NULL UNIQUE,
-    password_hash VARCHAR(128) NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
     role VARCHAR(20) NOT NULL, -- RESIDENT, WORKER or SUPERVISOR
     department VARCHAR(50) NOT NULL DEFAULT '',
+    email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    verification_token VARCHAR(100) DEFAULT NULL,
+    reset_token VARCHAR(100) DEFAULT NULL,
+    reset_expires_at TIMESTAMP NULL DEFAULT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -32,9 +36,9 @@ CREATE TABLE IF NOT EXISTS reports (
     FOREIGN KEY (owner_email) REFERENCES users(email) ON DELETE CASCADE
 );
 
--- 3. Demo accounts
-INSERT IGNORE INTO users (email, password_hash, role, department) VALUES
-('resident@example.test', 'resident123', 'RESIDENT', ''),
-('worker@example.test', 'worker123', 'WORKER', 'Roads'),
-('sidewalkworker@example.test', 'worker123', 'WORKER', 'Sidewalks'),
-('supervisor@example.test', 'supervisor123', 'SUPERVISOR', '');
+-- 3. Demo accounts (generate PBKDF2 hashes with PasswordHasher.main before executing)
+INSERT IGNORE INTO users (email, password_hash, role, department, email_verified) VALUES
+('resident@example.test', '<HASH_FOR_resident123>', 'RESIDENT', '', TRUE),
+('worker@example.test', '<HASH_FOR_worker123>', 'WORKER', 'Roads', TRUE),
+('sidewalkworker@example.test', '<HASH_FOR_worker123>', 'WORKER', 'Sidewalks', TRUE),
+('supervisor@example.test', '<HASH_FOR_supervisor123>', 'SUPERVISOR', '', TRUE);
